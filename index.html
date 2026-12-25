@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open Weather Map</title>
+<title>ventouse qui?</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -33,8 +33,13 @@
     display: flex; align-items: center; gap: 10px;
   }
   #slider { flex: 1; accent-color: #2d7ff9; cursor: pointer; }
-  #time-label { font-size: 13px; font-weight: 600; min-width: 155px; font-variant-numeric: tabular-nums; }
+  #time-label { font-size: 13px; font-weight: 600; min-width: 155px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #run-label { font-size: 11px; color: #9ab0c9; white-space: nowrap; }
+  @media (max-width: 600px) {
+    #run-label { display: none; }
+    #time-label { min-width: auto; font-size: 12px; }
+    #legend { width: 185px; bottom: 68px; }
+  }
   .maplibregl-popup-content {
     background: rgba(14, 19, 26, 0.94); color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5;
@@ -166,17 +171,7 @@ const map = new maplibregl.Map({
   container: 'map',
   center: [2.35, 48.85],
   zoom: 4.5,
-  style: {
-    version: 8,
-    sources: {
-      base: { type: 'raster', tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'], tileSize: 256, attribution: '© OpenStreetMap © CARTO · Weather data © Open-Meteo' },
-      labels: { type: 'raster', tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'], tileSize: 256 },
-    },
-    layers: [
-      { id: 'base', type: 'raster', source: 'base' },
-      { id: 'labels', type: 'raster', source: 'labels' },
-    ],
-  },
+  style: 'https://tiles.openfreemap.org/styles/dark',
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
@@ -193,7 +188,7 @@ function buildOmUrl(modelId, meta, stepIdx, variable, extra = {}) {
   const ref = new Date(meta.reference_time);
   const vt = new Date(meta.valid_times[stepIdx]);
   const path = `${ref.getUTCFullYear()}/${pad(ref.getUTCMonth() + 1)}/${pad(ref.getUTCDate())}/${pad(ref.getUTCHours())}00Z/${vt.getUTCFullYear()}-${pad(vt.getUTCMonth() + 1)}-${pad(vt.getUTCDate())}T${pad(vt.getUTCHours())}${pad(vt.getUTCMinutes())}.om`;
-  const params = new URLSearchParams({ variable, dark: 'true', interpolation: 'linear', ...extra });
+  const params = new URLSearchParams({ variable, dark: 'true', interpolation: 'linear', color_blend: 'true', ...extra });
   const dt = deltaTimeHoursAt(vt, meta.valid_times);
   if (dt) params.set('delta_time_hours', String(dt));
   return `om://${S3}/${modelId}/${path}?${params}`;
@@ -284,7 +279,7 @@ async function render() {
       if (map.getLayer('weather-raster')) map.removeLayer('weather-raster');
       if (map.getSource('weather-raster')) map.removeSource('weather-raster');
       map.addSource('weather-raster', { type: 'raster', url: state.fieldUrl });
-      map.addLayer({ id: 'weather-raster', type: 'raster', source: 'weather-raster', paint: { 'raster-opacity': 0.78 } }, 'labels');
+      map.addLayer({ id: 'weather-raster', type: 'raster', source: 'weather-raster', paint: { 'raster-opacity': 0.78 } }, 'coastline');
     }
     if (!ctrl.signal.aborted) statusEl.textContent = useGpu ? 'WebGL2' : 'Tiles';
   } catch (err) {
@@ -324,12 +319,24 @@ window.addEventListener('keydown', (e) => {
 
 map.on('load', () => {
   syncBounds();
+  const anchor = map.getLayer('boundary_state') ? 'boundary_state' : undefined;
+  map.addLayer({
+    id: 'coastline',
+    type: 'line',
+    source: 'openmaptiles',
+    'source-layer': 'water',
+    filter: ['!=', ['get', 'brunnel'], 'tunnel'],
+    paint: { 'line-color': 'rgba(255, 255, 255, 0.35)', 'line-width': 1 },
+  }, anchor);
+  for (const id of ['boundary_country_z0-4', 'boundary_country_z5-']) {
+    if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', 'rgba(255, 255, 255, 0.38)');
+  }
   if (useGpu) {
     fieldLayer = new WeatherGpuLayer({ id: 'weather-field', settings, opacity: 0.78, fadeMs: 250 });
-    map.addLayer(fieldLayer, 'labels');
+    map.addLayer(fieldLayer, 'coastline');
     if (gpu.particles) {
       windLayer = new WeatherGpuLayer({ id: 'weather-wind', settings, drawRaster: false, opacity: 0.9, fadeMs: 250 });
-      map.addLayer(windLayer, 'labels');
+      map.addLayer(windLayer, 'coastline');
     }
   }
   loadModel(state.model);
