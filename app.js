@@ -164,6 +164,7 @@ const state = {
   hasWind: true,
   windMode: useGpu && gpu.particles ? 'streamlines' : 'arrows',
   contours: false,
+  showValues: true,
   globe: false,
   step: 0,
   playing: false,
@@ -190,6 +191,7 @@ let searchAbort = null;
 let layerSeq = 0;
 let locSeq = 0;
 let heroSeq = 0;
+let labelSeq = 0;
 let playTimer = null;
 let searchTimer = null;
 let sliderTimer = null;
@@ -377,7 +379,81 @@ function attachMapLayers() {
     windLayer = new WeatherGpuLayer({ id: 'weather-wind', settings, drawRaster: false, opacity: 0.9, fadeMs: 220 });
     map.addLayer(windLayer, 'coastline');
   }
+  if (!map.getSource('value-labels')) {
+    map.addSource('value-labels', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({
+      id: 'value-labels',
+      type: 'symbol',
+      source: 'value-labels',
+      layout: {
+        'text-field': ['get', 'v'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': 12,
+        'text-allow-overlap': false,
+        'text-ignore-placement': false,
+        'text-padding': 12,
+      },
+      paint: {
+        'text-color': isDark ? '#ffffff' : '#0f172a',
+        'text-halo-color': isDark ? 'rgba(6, 10, 18, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+        'text-halo-width': 1.8,
+      },
+    });
+  }
   if (state.globe) map.setProjection({ type: 'globe' });
+}
+
+function formatMapValue(raw, layer, unit) {
+  if ((layer.kind === 'rain' || layer.kind === 'snow') && raw < 0.1) return null;
+  const c = convertVal(raw, layer.kind, unit);
+  if (!Number.isFinite(c.v)) return null;
+  if (layer.kind === 'temp') return `${Math.round(c.v)}°`;
+  if (layer.kind === 'm') return `${c.v < 10 ? c.v.toFixed(1) : Math.round(c.v)}${c.u}`;
+  if (layer.kind === 'rain' || layer.kind === 'snow') return c.v < 10 ? c.v.toFixed(1) : String(Math.round(c.v));
+  if (layer.kind === 'current') return c.v.toFixed(1);
+  if (layer.kind === 'pres') return prefs.pres === 'inhg' ? c.v.toFixed(1) : String(Math.round(c.v));
+  if (layer.kind === 'pct') return `${Math.round(c.v)}%`;
+  if (layer.kind === 'vis') return `${c.v < 10 ? c.v.toFixed(1) : Math.round(c.v)}${c.u}`;
+  if (layer.kind === 'wind') return String(Math.round(c.v));
+  return `${Math.abs(c.v) < 10 ? c.v.toFixed(1) : Math.round(c.v)}${unit === 's' ? 's' : ''}`;
+}
+
+async function updateValueLabels() {
+  const src = map.getSource('value-labels');
+  if (!src) return;
+  const seq = ++labelSeq;
+  if (!state.showValues || state.isRadar || !state.fieldUrl) {
+    src.setData({ type: 'FeatureCollection', features: [] });
+    return;
+  }
+  const layer = getLayer();
+  const scale = getColorScale(resolveVariable(layer, state.alt), prefs.theme === 'dark', settings.colorScales);
+  const w = map.getCanvas().clientWidth;
+  const h = map.getCanvas().clientHeight;
+  const step = w <= 780 ? 94 : 132;
+  const xStart = w <= 780 ? 44 : 256;
+  const xEnd = Math.max(xStart + 40, w - (document.body.classList.contains('drawer-open') && w > 780 ? 410 : 48));
+  const yStart = w <= 780 ? 128 : 82;
+  const yEnd = Math.max(yStart + 40, h - 120);
+  const zoom = map.getZoom();
+  const pts = [];
+  for (let y = yStart, row = 0; y <= yEnd; y += step, row++) {
+    for (let x = xStart + (row % 2 ? step * 0.45 : 0); x <= xEnd; x += step) {
+      const ll = map.unproject([x, y]);
+      if (ll.lat >= -85 && ll.lat <= 85) pts.push(ll);
+    }
+  }
+  const vals = await Promise.all(pts.map((ll) => getValueFromLatLong(ll.lat, ll.lng, state.fieldUrl, zoom).catch(() => null)));
+  if (seq !== labelSeq) return;
+  const features = [];
+  for (let i = 0; i < pts.length; i++) {
+    const val = vals[i];
+    if (!val || !Number.isFinite(val.value)) continue;
+    const text = formatMapValue(val.value, layer, scale?.unit ?? '');
+    if (!text) continue;
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [pts[i].lng, pts[i].lat] }, properties: { v: text } });
+  }
+  src.setData({ type: 'FeatureCollection', features });
 }
 
 function renderCategories() {
@@ -726,6 +802,7 @@ async function renderMapData() {
     });
     $('time-label').textContent = fmtTimelineTime(frame.time * 1000);
     setStatus('', 'Live Radar');
+    updateValueLabels();
     if (state.selectedLoc) updateDrawerHero();
     return;
   }
@@ -784,6 +861,7 @@ async function renderMapData() {
         if (state.rasterSlot === nextSlot) {
           if (map.getLayer(prevId)) map.removeLayer(prevId);
           if (map.getSource(prevId)) map.removeSource(prevId);
+          updateValueLabels();
         }
       });
       for (const id of ['weather-contours', 'weather-arrows']) if (map.getLayer(id)) map.removeLayer(id);
@@ -799,6 +877,7 @@ async function renderMapData() {
     }
     if (!ctrl.signal.aborted) {
       setStatus('', useGpu ? 'WebGL2' : 'Tiles');
+      updateValueLabels();
       if (state.selectedLoc) {
         updateDrawerHero();
         if (state.drawerTab === 'meteogram' || state.drawerTab === 'sounding') renderDrawerTab();
@@ -845,12 +924,15 @@ function updateToolbarUI() {
   const layer = getLayer();
   const canWind = !state.isRadar && state.hasWind;
   const canIso = !state.isRadar && Boolean(layer.contours);
+  const canVal = !state.isRadar;
   const labels = { streamlines: '≈ Wind', arrows: '↗ Arrows', off: '✕ Wind' };
   $('wind-btn').textContent = labels[state.windMode];
   $('wind-btn').disabled = !canWind;
   $('wind-btn').classList.toggle('active', canWind && state.windMode !== 'off');
   $('contour-btn').disabled = !canIso;
   $('contour-btn').classList.toggle('active', canIso && state.contours);
+  $('values-btn').disabled = !canVal;
+  $('values-btn').classList.toggle('active', canVal && state.showValues);
   $('globe-btn').classList.toggle('active', state.globe);
 }
 
@@ -1316,6 +1398,7 @@ for (const seg of document.querySelectorAll('.seg')) {
       applyThemeAttr();
       renderLayerList();
       renderLegend();
+      updateValueLabels();
       if (state.selectedLoc) { updateDrawerSub(); updateDrawerHero(); renderDrawerTab(); }
       if (k === 'theme' && prevTheme !== prefs.theme) {
         if (marker && state.selectedLoc) {
@@ -1343,6 +1426,7 @@ $('model-select').onchange = () => {
 $('alt-select').onchange = () => { state.alt = $('alt-select').value; activateCurrentLayer(); };
 $('wind-btn').onclick = cycleWindMode;
 $('contour-btn').onclick = () => { state.contours = !state.contours; updateToolbarUI(); renderMapData(); };
+$('values-btn').onclick = () => { state.showValues = !state.showValues; updateToolbarUI(); updateValueLabels(); };
 $('globe-btn').onclick = () => { state.globe = !state.globe; map.setProjection({ type: state.globe ? 'globe' : 'mercator' }); updateToolbarUI(); };
 const toggleSettings = () => $('settings-pop').classList.toggle('open');
 $('settings-btn').onclick = toggleSettings;
@@ -1478,6 +1562,11 @@ map.on('moveend', () => {
   syncBounds();
   syncHash();
   if (state.meta && !state.isRadar && useGpu) renderMapData();
+  else updateValueLabels();
+});
+
+map.on('sourcedata', (e) => {
+  if (e.isSourceLoaded && e.sourceId?.startsWith('weather-raster-')) updateValueLabels();
 });
 
 map.on('mousemove', (e) => {

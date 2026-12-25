@@ -1,4 +1,4 @@
-const CACHE = 'ventouse-qui-v4';
+const CACHE = 'ventouse-qui-v5';
 const DATA_CACHE = 'ventouse-qui-data-v1';
 const MAX_DATA_ENTRIES = 60;
 const SHELL = [
