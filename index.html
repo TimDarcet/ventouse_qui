@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Weather Map</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #map { width: 100%; height: 100%; background: #0b0f14; font-family: system-ui, -apple-system, sans-serif; color: #e8eef5; overflow: hidden; }
+  .panel {
+    position: fixed; z-index: 10; background: rgba(14, 19, 26, 0.84);
+    backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  #controls { top: 12px; left: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 64px); }
+  .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  select, button {
+    background: rgba(255, 255, 255, 0.08); color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px; padding: 5px 9px; font: 12px/1.2 inherit; cursor: pointer;
+  }
+  select option { background: #121820; color: #e8eef5; }
+  button:hover:not(:disabled), select:hover { background: rgba(255, 255, 255, 0.16); }
+  button.active { background: #2d7ff9; border-color: #5ca0ff; color: #fff; }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  label.toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; user-select: none; padding: 3px 6px; }
+  #status { font-size: 11px; color: #9ab0c9; margin-left: auto; }
+  #legend { bottom: 74px; right: 12px; padding: 8px 10px; width: 220px; }
+  #legend-bar { height: 10px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.15); }
+  #legend-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #b7c6d8; margin-top: 4px; }
+  #timeline {
+    bottom: 12px; left: 12px; right: 12px; padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  #slider { flex: 1; accent-color: #2d7ff9; cursor: pointer; }
+  #time-label { font-size: 13px; font-weight: 600; min-width: 155px; font-variant-numeric: tabular-nums; }
+  #run-label { font-size: 11px; color: #9ab0c9; white-space: nowrap; }
+  .maplibregl-popup-content {
+    background: rgba(14, 19, 26, 0.94); color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5;
+  }
+  .maplibregl-popup-tip { border-top-color: rgba(14, 19, 26, 0.94) !important; }
+  .maplibregl-popup-close-button { color: #9ab0c9; right: 4px; top: 2px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="controls" class="panel">
+  <div class="row">
+    <select id="model"></select>
+    <label class="toggle"><input id="wind-toggle" type="checkbox" checked> Wind flow</label>
+    <label class="toggle"><input id="contour-toggle" type="checkbox"> Contours</label>
+    <label class="toggle"><input id="globe-toggle" type="checkbox"> Globe</label>
+    <span id="status">Loading…</span>
+  </div>
+  <div id="vars" class="row"></div>
+</div>
+
+<div id="legend" class="panel">
+  <div id="legend-bar"></div>
+  <div id="legend-ticks"></div>
+</div>
+
+<div id="timeline" class="panel">
+  <button id="play">Play</button>
+  <span id="time-label">—</span>
+  <input id="slider" type="range" min="0" max="0" value="0">
+  <span id="run-label"></span>
+</div>
+
+<script type="module">
+import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs';
+import {
+  defaultDerivationRules,
+  defaultOmProtocolSettings,
+  deltaTimeHoursAt,
+  getColorScale,
+  getValueFromLatLong,
+  omProtocol,
+  updateCurrentBounds,
+  variableAvailable,
+} from 'https://unpkg.com/@openmeteo/weather-map-layer@0.3.5/dist/index.mjs';
+import {
+  WeatherGpuLayer,
+  detectGpuSupport,
+} from 'https://unpkg.com/@openmeteo/weather-map-layer@0.3.5/dist/gpu.mjs';
+
+const S3 = 'https://openmeteo.s3.amazonaws.com/data_spatial';
+const MODELS = [
+  { id: 'ecmwf_ifs', meta: 'ecmwf_ifs', label: 'ECMWF IFS (9 km)' },
+  { id: 'meteofrance_seamless', meta: 'meteofrance_arpege_world025', label: 'Météo-France (AROME 2.5 km)' },
+  { id: 'ukmo_seamless', meta: 'ukmo_global_deterministic_10km', label: 'UKMO (2 km)' },
+  { id: 'ecmwf_aifs025_single', meta: 'ecmwf_aifs025_single', label: 'ECMWF AIFS (AI)' },
+  { id: 'ncep_gfs013', meta: 'ncep_gfs013', label: 'NOAA GFS (13 km)' },
+  { id: 'ncep_hrrr_conus', meta: 'ncep_hrrr_conus', label: 'NOAA HRRR (US 3 km)' },
+];
+const VARS = [
+  { id: 'temperature_2m', label: 'Temp', contours: '2' },
+  { id: 'wind_speed_10m', label: 'Wind', contours: '5' },
+  { id: 'precipitation', label: 'Rain', contours: null },
+  { id: 'cloud_cover', label: 'Clouds', contours: null },
+  { id: 'pressure_msl', label: 'Pressure', contours: '4' },
+  { id: 'snowfall', label: 'Snow', contours: null },
+];
+const PARTICLES = {
+  count: 4096, sizePx: 1.8, color: [1, 1, 1], opacity: 0.72,
+  speedPxPerSec: 1.6, zoomSpeedGain: 0.25, fadeOpacity: 0.95, maxAgeSec: 4.5, calmThreshold: 1.5,
+};
+const CONTOUR_STYLE = {
+  color: [1, 1, 1], classAlphas: [0.35, 0.55, 0.75, 0.9], classWidths: [1, 1.3, 1.6, 2], moduli: [4, 12, 20],
+};
+const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+const settings = { ...defaultOmProtocolSettings, maxStatesWithData: 8, maxStateBytes: 256 * 1024 * 1024 };
+maplibregl.addProtocol('om', (params, ctrl) => omProtocol(params, ctrl, settings));
+
+const gpu = detectGpuSupport();
+const useGpu = gpu.webgl2 && !gpu.software;
+const metaCache = new Map();
+const state = {
+  model: MODELS[0],
+  variable: VARS[0].id,
+  step: 0,
+  wind: useGpu && gpu.particles,
+  contours: false,
+  playing: false,
+  meta: null,
+  fieldUrl: '',
+  windUrl: '',
+};
+
+const $ = (id) => document.getElementById(id);
+const modelEl = $('model');
+const varsEl = $('vars');
+const windEl = $('wind-toggle');
+const contourEl = $('contour-toggle');
+const globeEl = $('globe-toggle');
+const statusEl = $('status');
+const playEl = $('play');
+const sliderEl = $('slider');
+const timeEl = $('time-label');
+const runEl = $('run-label');
+const legendBarEl = $('legend-bar');
+const legendTicksEl = $('legend-ticks');
+
+windEl.checked = state.wind;
+windEl.disabled = !(useGpu && gpu.particles);
+contourEl.disabled = !useGpu;
+
+for (const m of MODELS) {
+  const opt = document.createElement('option');
+  opt.value = m.id;
+  opt.textContent = m.label;
+  modelEl.append(opt);
+}
+for (const v of VARS) {
+  const btn = document.createElement('button');
+  btn.dataset.var = v.id;
+  btn.textContent = v.label;
+  btn.onclick = () => { state.variable = v.id; updateVarButtons(); renderLegend(); render(); };
+  varsEl.append(btn);
+}
+
+const map = new maplibregl.Map({
+  container: 'map',
+  center: [2.35, 48.85],
+  zoom: 4.5,
+  style: {
+    version: 8,
+    sources: {
+      base: { type: 'raster', tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'], tileSize: 256, attribution: '© OpenStreetMap © CARTO · Weather data © Open-Meteo' },
+      labels: { type: 'raster', tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'], tileSize: 256 },
+    },
+    layers: [
+      { id: 'base', type: 'raster', source: 'base' },
+      { id: 'labels', type: 'raster', source: 'labels' },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+let fieldLayer = null;
+let windLayer = null;
+let activeAbort = null;
+let playTimer = null;
+let popup = null;
+
+const pad = (n) => String(n).padStart(2, '0');
+const fmtTime = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+function buildOmUrl(modelId, meta, stepIdx, variable, extra = {}) {
+  const ref = new Date(meta.reference_time);
+  const vt = new Date(meta.valid_times[stepIdx]);
+  const path = `${ref.getUTCFullYear()}/${pad(ref.getUTCMonth() + 1)}/${pad(ref.getUTCDate())}/${pad(ref.getUTCHours())}00Z/${vt.getUTCFullYear()}-${pad(vt.getUTCMonth() + 1)}-${pad(vt.getUTCDate())}T${pad(vt.getUTCHours())}${pad(vt.getUTCMinutes())}.om`;
+  const params = new URLSearchParams({ variable, dark: 'true', interpolation: 'linear', ...extra });
+  const dt = deltaTimeHoursAt(vt, meta.valid_times);
+  if (dt) params.set('delta_time_hours', String(dt));
+  return `om://${S3}/${modelId}/${path}?${params}`;
+}
+
+function syncBounds() {
+  const b = map.getBounds();
+  const w = b.getWest();
+  const e = b.getEast();
+  const s = Math.max(-85, b.getSouth());
+  const n = Math.min(85, b.getNorth());
+  updateCurrentBounds(e - w >= 360 ? [-180, s, 180, n] : [w, s, e, n]);
+}
+
+function updateVarButtons() {
+  const stored = new Set(state.meta?.variables ?? []);
+  for (const btn of varsEl.querySelectorAll('button')) {
+    const ok = variableAvailable(btn.dataset.var, stored, defaultDerivationRules);
+    btn.disabled = !ok;
+    btn.classList.toggle('active', btn.dataset.var === state.variable);
+  }
+}
+
+function renderLegend() {
+  const scale = getColorScale(state.variable, true);
+  if (!scale) return;
+  const stops = scale.type === 'breakpoint' ? scale.breakpoints : [scale.min, scale.max];
+  const min = stops[0];
+  const max = stops[stops.length - 1];
+  const colors = Array.isArray(scale.colors) ? scale.colors : scale.colors.dark;
+  const cssStops = colors.map(([r, g, b, a], i) => {
+    const pct = scale.type === 'breakpoint'
+      ? ((stops[i] - min) / (max - min || 1)) * 100
+      : (i / (colors.length - 1 || 1)) * 100;
+    return `rgba(${r},${g},${b},${a}) ${pct.toFixed(1)}%`;
+  });
+  legendBarEl.style.background = `linear-gradient(to right, ${cssStops.join(', ')})`;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(min + (max - min) * t));
+  legendTicksEl.innerHTML = ticks.map((v, i) => `<span>${v}${i === ticks.length - 1 ? ` ${scale.unit}` : ''}</span>`).join('');
+}
+
+async function loadModel(model) {
+  state.model = model;
+  statusEl.textContent = 'Loading model…';
+  if (!metaCache.has(model.meta)) {
+    const res = await fetch(`${S3}/${model.meta}/latest.json`);
+    metaCache.set(model.meta, await res.json());
+  }
+  state.meta = metaCache.get(model.meta);
+  const stored = new Set(state.meta.variables);
+  if (!variableAvailable(state.variable, stored, defaultDerivationRules)) state.variable = 'temperature_2m';
+  const now = Date.now();
+  state.step = state.meta.valid_times.reduce((best, t, i) =>
+    Math.abs(Date.parse(t) - now) < Math.abs(Date.parse(state.meta.valid_times[best]) - now) ? i : best, 0);
+  sliderEl.max = String(state.meta.valid_times.length - 1);
+  sliderEl.value = String(state.step);
+  runEl.textContent = `Run ${state.meta.reference_time.slice(0, 16).replace('T', ' ')}Z`;
+  updateVarButtons();
+  renderLegend();
+  await render();
+}
+
+async function render() {
+  if (!state.meta) return;
+  activeAbort?.abort();
+  const ctrl = new AbortController();
+  activeAbort = ctrl;
+
+  const varDef = VARS.find((v) => v.id === state.variable);
+  const extra = state.contours && varDef?.contours ? { contours: 'true', intervals: varDef.contours } : {};
+  state.fieldUrl = buildOmUrl(state.model.id, state.meta, state.step, state.variable, extra);
+  state.windUrl = buildOmUrl(state.model.id, state.meta, state.step, 'wind_speed_10m');
+  timeEl.textContent = fmtTime(state.meta.valid_times[state.step]);
+  statusEl.textContent = 'Loading…';
+
+  try {
+    if (useGpu) {
+      fieldLayer.setContours(state.contours && varDef?.contours ? CONTOUR_STYLE : undefined);
+      const tasks = [fieldLayer.setUrl(state.fieldUrl, ctrl.signal)];
+      if (windLayer && state.wind) {
+        windLayer.setParticles(PARTICLES);
+        tasks.push(windLayer.setUrl(state.windUrl, ctrl.signal));
+      } else {
+        windLayer?.setParticles(undefined);
+      }
+      await Promise.all(tasks);
+    } else {
+      if (map.getLayer('weather-raster')) map.removeLayer('weather-raster');
+      if (map.getSource('weather-raster')) map.removeSource('weather-raster');
+      map.addSource('weather-raster', { type: 'raster', url: state.fieldUrl });
+      map.addLayer({ id: 'weather-raster', type: 'raster', source: 'weather-raster', paint: { 'raster-opacity': 0.78 } }, 'labels');
+    }
+    if (!ctrl.signal.aborted) statusEl.textContent = useGpu ? 'WebGL2' : 'Tiles';
+  } catch (err) {
+    if (err.name !== 'AbortError') statusEl.textContent = 'Load error';
+  }
+}
+
+async function tickPlay() {
+  if (!state.playing || !state.meta) return;
+  state.step = (state.step + 1) % state.meta.valid_times.length;
+  sliderEl.value = String(state.step);
+  await render();
+  if (state.playing) playTimer = setTimeout(tickPlay, 650);
+}
+
+function togglePlay() {
+  state.playing = !state.playing;
+  playEl.textContent = state.playing ? 'Pause' : 'Play';
+  playEl.classList.toggle('active', state.playing);
+  clearTimeout(playTimer);
+  if (state.playing) tickPlay();
+}
+
+modelEl.onchange = () => loadModel(MODELS.find((m) => m.id === modelEl.value));
+windEl.onchange = () => { state.wind = windEl.checked; render(); };
+contourEl.onchange = () => { state.contours = contourEl.checked; render(); };
+globeEl.onchange = () => map.setProjection({ type: globeEl.checked ? 'globe' : 'mercator' });
+playEl.onclick = togglePlay;
+sliderEl.oninput = () => { state.step = Number(sliderEl.value); render(); };
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight' && state.meta) { state.step = Math.min(state.meta.valid_times.length - 1, state.step + 1); sliderEl.value = String(state.step); render(); }
+  if (e.code === 'ArrowLeft' && state.meta) { state.step = Math.max(0, state.step - 1); sliderEl.value = String(state.step); render(); }
+});
+
+map.on('load', () => {
+  syncBounds();
+  if (useGpu) {
+    fieldLayer = new WeatherGpuLayer({ id: 'weather-field', settings, opacity: 0.78, fadeMs: 250 });
+    map.addLayer(fieldLayer, 'labels');
+    if (gpu.particles) {
+      windLayer = new WeatherGpuLayer({ id: 'weather-wind', settings, drawRaster: false, opacity: 0.9, fadeMs: 250 });
+      map.addLayer(windLayer, 'labels');
+    }
+  }
+  loadModel(state.model);
+});
+
+map.on('moveend', () => { syncBounds(); if (useGpu && state.meta) render(); });
+
+map.on('click', async (e) => {
+  if (!state.fieldUrl) return;
+  const { lat, lng } = e.lngLat;
+  const zoom = map.getZoom();
+  const scale = getColorScale(state.variable, true);
+  const val = await getValueFromLatLong(lat, lng, state.fieldUrl, zoom).catch(() => null);
+  const wind = state.wind && state.variable !== 'wind_speed_10m'
+    ? await getValueFromLatLong(lat, lng, state.windUrl, zoom).catch(() => null)
+    : null;
+  const lines = [`<strong>${lat.toFixed(2)}°, ${lng.toFixed(2)}°</strong>`];
+  if (val && Number.isFinite(val.value)) {
+    const dir = Number.isFinite(val.direction) ? ` ${DIRS[Math.round(val.direction / 45) % 8]}` : '';
+    lines.push(`${VARS.find((v) => v.id === state.variable).label}: <strong>${val.value.toFixed(1)} ${scale?.unit ?? ''}${dir}</strong>`);
+  }
+  if (wind && Number.isFinite(wind.value)) {
+    const dir = Number.isFinite(wind.direction) ? ` ${DIRS[Math.round(wind.direction / 45) % 8]}` : '';
+    lines.push(`Wind: ${(wind.value * 3.6).toFixed(0)} km/h${dir}`);
+  }
+  popup?.remove();
+  popup = new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setHTML(lines.join('<br>')).addTo(map);
+});
+</script>
+</body>
+</html>
