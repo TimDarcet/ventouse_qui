@@ -1,370 +1,377 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Free Ventusky-style weather, wind, radar, wave, atmospheric sounding, and air quality map powered by Open-Meteo.">
+<meta name="theme-color" content="#0b111a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ventouse qui?">
 <title>ventouse qui?</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body, #map { width: 100%; height: 100%; background: #0b0f14; font-family: system-ui, -apple-system, sans-serif; color: #e8eef5; overflow: hidden; }
-  .panel {
-    position: fixed; z-index: 10; background: rgba(14, 19, 26, 0.84);
-    backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  :root {
+    --bg: #080d14;
+    --glass: rgba(11, 17, 26, 0.82);
+    --glass-hi: rgba(18, 28, 42, 0.94);
+    --border: rgba(255, 255, 255, 0.12);
+    --border-hi: rgba(255, 255, 255, 0.24);
+    --text: #eef4fb;
+    --muted: #8fa5be;
+    --accent: #38bdf8;
+    --accent-bg: rgba(56, 189, 248, 0.20);
+    --btn-bg: rgba(255, 255, 255, 0.06);
+    --btn-hover: rgba(255, 255, 255, 0.15);
+    --card-bg: rgba(255, 255, 255, 0.035);
+    --temp-line: #fbbf24;
+    --ukmo-line: #fbbf24;
+    --grid-line: rgba(148, 163, 184, 0.18);
+    --r: 12px;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
   }
-  #controls { top: 12px; left: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 64px); }
-  .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  select, button {
-    background: rgba(255, 255, 255, 0.08); color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 6px; padding: 5px 9px; font: 12px/1.2 inherit; cursor: pointer;
+  html[data-theme="light"] {
+    --bg: #dce4ee;
+    --glass: rgba(248, 250, 252, 0.90);
+    --glass-hi: rgba(255, 255, 255, 0.97);
+    --border: rgba(15, 23, 42, 0.14);
+    --border-hi: rgba(15, 23, 42, 0.28);
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-bg: rgba(2, 132, 199, 0.15);
+    --btn-bg: rgba(15, 23, 42, 0.05);
+    --btn-hover: rgba(15, 23, 42, 0.12);
+    --card-bg: rgba(15, 23, 42, 0.04);
+    --temp-line: #d97706;
+    --ukmo-line: #ca8a04;
+    --grid-line: rgba(15, 23, 42, 0.14);
   }
-  select option { background: #121820; color: #e8eef5; }
-  button:hover:not(:disabled), select:hover { background: rgba(255, 255, 255, 0.16); }
-  button.active { background: #2d7ff9; border-color: #5ca0ff; color: #fff; }
-  button:disabled { opacity: 0.35; cursor: not-allowed; }
-  label.toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; user-select: none; padding: 3px 6px; }
-  #status { font-size: 11px; color: #9ab0c9; margin-left: auto; }
-  #legend { bottom: 74px; right: 12px; padding: 8px 10px; width: 220px; }
-  #legend-bar { height: 10px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.15); }
-  #legend-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #b7c6d8; margin-top: 4px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body, #map {
+    width: 100%; height: 100%; background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    color: var(--text); overflow: hidden; font-size: 13px;
+  }
+  .glass {
+    background: var(--glass); backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid var(--border); border-radius: var(--r);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  }
+  button, select, input { font: inherit; color: inherit; }
+  .btn {
+    background: var(--btn-bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--border-hi); }
+  .btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .btn:disabled { opacity: 0.34; cursor: not-allowed; }
+  .btn-icon { padding: 6px 8px; justify-content: center; min-width: 32px; }
+  select.btn { padding-right: 18px; background-color: var(--glass-hi); max-width: 165px; text-overflow: ellipsis; }
+  select option { background: var(--glass-hi); color: var(--text); }
+
+  #top-left {
+    position: fixed; top: calc(12px + var(--safe-t)); left: 12px; z-index: 30;
+    display: flex; flex-direction: column; gap: 6px; width: 320px; max-width: calc(100vw - 24px);
+  }
+  .search-bar { display: flex; align-items: center; gap: 6px; padding: 5px 7px; }
+  .brand {
+    display: inline-flex; align-items: center; gap: 6px; font-weight: 700;
+    font-size: 13px; letter-spacing: -0.02em; padding-right: 4px; white-space: nowrap;
+  }
+  .brand img { width: 20px; height: 20px; border-radius: 5px; }
+  #mobile-layers-btn, #mobile-settings-btn { display: none; }
+  #search-input {
+    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 13px; padding: 4px 2px;
+  }
+  #search-input::placeholder { color: var(--muted); }
+  #search-results { display: none; flex-direction: column; max-height: 240px; overflow-y: auto; padding: 4px; position: relative; z-index: 25; }
+  #search-results.open { display: flex; }
+  .search-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; background: transparent; border: none; text-align: left;
+  }
+  .search-item:hover { background: var(--btn-hover); }
+  .search-sub { font-size: 11px; color: var(--muted); }
+  #fav-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip {
+    background: var(--glass); border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 9px; font-size: 11px; cursor: pointer; backdrop-filter: blur(12px);
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .chip:hover { border-color: var(--accent); background: var(--glass-hi); }
+
+  #top-right {
+    position: fixed; top: calc(12px + var(--safe-t)); right: 12px; z-index: 22;
+    display: flex; align-items: center; gap: 6px; padding: 5px 6px;
+    max-width: calc(100vw - 356px);
+  }
+  #alt-select { display: none; max-width: 118px; }
+  #alt-select.open { display: inline-flex; }
+
+  #layer-dock {
+    position: fixed; left: 12px; top: 50%; transform: translateY(-50%); z-index: 18;
+    width: 218px; padding: 8px; display: flex; flex-direction: column; gap: 8px;
+    max-height: calc(100vh - 250px);
+  }
+  .cat-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .cat-tabs .btn { justify-content: center; padding: 5px 4px; font-size: 11px; }
+  #layer-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; padding-right: 2px; }
+  #layer-list .btn { justify-content: space-between; width: 100%; padding: 7px 10px; font-size: 12px; }
+  #layer-list .layer-unit { font-size: 10px; color: var(--muted); }
+
+  #settings-pop {
+    display: none; position: fixed; top: calc(62px + var(--safe-t)); right: 12px; z-index: 34;
+    width: 300px; padding: 12px; flex-direction: column; gap: 10px;
+  }
+  #settings-pop.open { display: flex; }
+  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+  .set-actions { display: flex; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .set-actions .btn { flex: 1; justify-content: center; }
+  .seg { display: inline-flex; background: var(--btn-bg); border-radius: 7px; padding: 2px; gap: 2px; }
+  .seg button {
+    border: none; background: transparent; padding: 4px 6px; border-radius: 5px;
+    font-size: 11px; cursor: pointer; color: var(--muted);
+  }
+  .seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
+  #opacity-slider { width: 130px; accent-color: var(--accent); }
+  #install-btn { display: none; }
+
+  #drawer {
+    position: fixed; top: calc(62px + var(--safe-t)); right: 12px; bottom: calc(98px + var(--safe-b));
+    width: 382px; max-width: calc(100vw - 24px); z-index: 25;
+    display: none; flex-direction: column; overflow: hidden;
+  }
+  #drawer.open { display: flex; }
+  .drawer-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    padding: 12px 14px 10px; border-bottom: 1px solid var(--border);
+  }
+  .drawer-actions { display: flex; gap: 4px; }
+  .drawer-title { font-size: 15px; font-weight: 700; line-height: 1.25; }
+  .drawer-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .drawer-hero {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    padding: 9px 14px; border-bottom: 1px solid var(--border); background: var(--card-bg);
+  }
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat-k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat-v { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .drawer-tabs { display: flex; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+  .drawer-tabs .btn { flex: 1; justify-content: center; font-size: 11px; padding: 5px 6px; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .chart-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+  .chart-card svg { width: 100%; height: auto; display: block; }
+  .day-head, .day-row {
+    display: grid; grid-template-columns: 56px 24px 44px 1fr 44px 30px; align-items: center; gap: 6px;
+    padding: 5px 2px; font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  .day-head { font-size: 10px; color: var(--muted); text-transform: uppercase; border-bottom: 1px solid var(--border); }
+  .day-row { border-bottom: 1px solid rgba(128, 128, 128, 0.14); }
+  .day-row:last-child { border-bottom: none; }
+  .day-rain { color: var(--accent); font-size: 11px; }
+  .day-muted { color: var(--muted); font-size: 11px; text-align: right; }
+  .temp-bar-wrap { display: flex; align-items: center; gap: 5px; }
+  .temp-num { width: 24px; font-size: 11px; }
+  .temp-num.lo { color: var(--muted); text-align: right; }
+  .temp-track { flex: 1; height: 6px; border-radius: 999px; background: var(--btn-bg); position: relative; overflow: hidden; }
+  .temp-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f97316); }
+  .model-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; margin-bottom: 6px; }
+  .model-legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .marine-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 12px; }
+  .rain-list { display: flex; flex-direction: column; gap: 6px; }
+
+  #probe {
+    position: fixed; left: 50%; bottom: calc(98px + var(--safe-b)); transform: translateX(-50%); z-index: 17;
+    padding: 5px 11px; font-size: 12px; font-variant-numeric: tabular-nums;
+    display: none; align-items: center; gap: 8px; pointer-events: none; transition: left 0.2s ease;
+  }
+  #probe.show { display: inline-flex; }
+  body.drawer-open #probe { left: calc(50% - 190px); }
+
+  #legend {
+    position: fixed; right: 12px; bottom: calc(98px + var(--safe-b)); z-index: 16;
+    padding: 7px 10px; width: 246px; transition: right 0.2s ease;
+  }
+  body.drawer-open #legend { right: 404px; }
+  #legend-label { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 4px; }
+  #legend-bar { height: 9px; border-radius: 999px; border: 1px solid var(--border-hi); }
+  #legend-ticks { position: relative; height: 14px; font-size: 10px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  #legend-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  #legend-ticks span:first-child { left: 0 !important; transform: none; }
+  #legend-ticks span:last-child { left: auto !important; right: 0; transform: none; }
+
   #timeline {
-    bottom: 12px; left: 12px; right: 12px; padding: 10px 12px;
-    display: flex; align-items: center; gap: 10px;
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: 20;
+    padding: 8px 12px; display: flex; flex-direction: column; gap: 6px;
   }
-  #slider { flex: 1; accent-color: #2d7ff9; cursor: pointer; }
-  #time-label { font-size: 13px; font-weight: 600; min-width: 155px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #run-label { font-size: 11px; color: #9ab0c9; white-space: nowrap; }
-  @media (max-width: 600px) {
-    #run-label { display: none; }
+  .tl-top { display: flex; align-items: center; gap: 8px; }
+  #time-label {
+    font-size: 13px; font-weight: 700; min-width: 150px; font-variant-numeric: tabular-nums;
+    white-space: nowrap; background: transparent; border: none; cursor: pointer; text-align: left; padding: 2px 4px; border-radius: 6px;
+  }
+  #time-label:hover { background: var(--btn-hover); }
+  #slider { flex: 1; accent-color: var(--accent); cursor: pointer; height: 4px; min-width: 60px; }
+  .status-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; flex-shrink: 0; }
+  .dot.loading { background: #fbbf24; animation: pulse 1s infinite; }
+  .dot.error { background: #f87171; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  #run-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  #day-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  #day-tabs::-webkit-scrollbar { display: none; }
+  #day-tabs .btn { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+  .radar-note { font-size: 11px; color: var(--accent); padding: 3px 4px; }
+
+  #toast {
+    position: fixed; left: 50%; top: calc(64px + var(--safe-t)); transform: translateX(-50%) translateY(-10px);
+    z-index: 45; padding: 7px 14px; font-size: 12px; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .maplibregl-ctrl-bottom-left { bottom: calc(98px + var(--safe-b)) !important; left: 12px !important; display: flex; gap: 6px; align-items: flex-end; z-index: 17; }
+  .maplibregl-ctrl-group { background: var(--glass) !important; border: 1px solid var(--border) !important; box-shadow: none !important; backdrop-filter: blur(12px); }
+  .maplibregl-ctrl-group button { filter: invert(0.9); }
+  html[data-theme="light"] .maplibregl-ctrl-group button { filter: none; }
+  .maplibregl-ctrl-attrib { background: var(--glass) !important; color: var(--muted) !important; font-size: 10px !important; border: 1px solid var(--border); }
+  .maplibregl-ctrl-attrib.maplibregl-compact-show { z-index: 25; max-width: calc(100vw - 24px); }
+  .maplibregl-ctrl-attrib a { color: var(--text) !important; }
+  .maplibregl-ctrl-attrib-button { background-color: transparent !important; filter: invert(0.85); }
+  html[data-theme="light"] .maplibregl-ctrl-attrib-button { filter: none; }
+
+  @media (max-width: 780px) {
+    #top-left { top: calc(8px + var(--safe-t)); left: 10px; width: calc(100vw - 20px); }
+    #mobile-layers-btn, #mobile-settings-btn { display: inline-flex; }
+    #settings-btn { display: none; }
+    .brand span { display: none; }
+    #top-right {
+      top: calc(54px + var(--safe-t)); left: 10px; right: 10px; max-width: none;
+      overflow-x: auto; scrollbar-width: none; justify-content: flex-start; gap: 5px; padding: 4px 6px;
+      mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+    }
+    #top-right::-webkit-scrollbar { display: none; }
+    #top-right .btn { padding: 5px 8px; font-size: 12px; }
+    #model-select { max-width: 124px; }
+    #alt-select { max-width: 82px; }
+    #fav-chips { position: fixed; top: calc(96px + var(--safe-t)); left: 10px; right: 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; z-index: 19; }
+    #fav-chips::-webkit-scrollbar { display: none; }
+    #layer-dock {
+      display: none; top: auto; bottom: calc(102px + var(--safe-b)); left: 10px; right: 10px;
+      transform: none; width: auto; max-height: 48vh; z-index: 28;
+    }
+    #layer-dock.mobile-open { display: flex; }
+    #layer-list { display: grid; grid-template-columns: 1fr 1fr; }
+    #legend, body.drawer-open #legend { right: 10px; bottom: calc(98px + var(--safe-b)); width: 196px; }
+    #probe { display: none !important; }
+    #run-label, #speed-btn, #status-text, .maplibregl-ctrl-group { display: none !important; }
     #time-label { min-width: auto; font-size: 12px; }
-    #legend { width: 185px; bottom: 68px; }
+    #drawer {
+      top: auto; left: 8px; right: 8px; bottom: calc(8px + var(--safe-b));
+      width: auto; max-width: none; height: 66vh; z-index: 35;
+    }
+    #settings-pop { top: calc(56px + var(--safe-t)); right: 10px; width: calc(100vw - 20px); max-width: 320px; }
   }
-  .maplibregl-popup-content {
-    background: rgba(14, 19, 26, 0.94); color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5;
-  }
-  .maplibregl-popup-tip { border-top-color: rgba(14, 19, 26, 0.94) !important; }
-  .maplibregl-popup-close-button { color: #9ab0c9; right: 4px; top: 2px; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 
-<div id="controls" class="panel">
-  <div class="row">
-    <select id="model"></select>
-    <label class="toggle"><input id="wind-toggle" type="checkbox" checked> Wind flow</label>
-    <label class="toggle"><input id="contour-toggle" type="checkbox"> Contours</label>
-    <label class="toggle"><input id="globe-toggle" type="checkbox"> Globe</label>
-    <span id="status">Loading…</span>
+<div id="top-left">
+  <div class="glass search-bar">
+    <button id="mobile-layers-btn" class="btn btn-icon" title="Weather layers">☰</button>
+    <span class="brand"><img src="./icon.svg" alt=""><span>ventouse qui?</span></span>
+    <input id="search-input" type="search" placeholder="Search city…" autocomplete="off">
+    <button id="locate-btn" class="btn btn-icon" title="My location">◎</button>
+    <button id="mobile-settings-btn" class="btn btn-icon" title="Units & Settings">⚙</button>
   </div>
-  <div id="vars" class="row"></div>
+  <div id="search-results" class="glass"></div>
+  <div id="fav-chips"></div>
 </div>
 
-<div id="legend" class="panel">
+<div id="top-right" class="glass">
+  <select id="model-select" class="btn" title="Forecast model"></select>
+  <select id="alt-select" class="btn" title="Altitude / Pressure level"></select>
+  <button id="wind-btn" class="btn active" title="Cycle wind overlay">≈ Wind</button>
+  <button id="contour-btn" class="btn" title="Isobars / Contours">◎ Iso</button>
+  <button id="globe-btn" class="btn btn-icon" title="2D / 3D Globe">🌐</button>
+  <button id="settings-btn" class="btn btn-icon" title="Units & Settings">⚙</button>
+</div>
+
+<aside id="layer-dock" class="glass">
+  <div id="cat-tabs" class="cat-tabs"></div>
+  <div id="layer-list"></div>
+</aside>
+
+<div id="settings-pop" class="glass">
+  <div class="set-row"><span>Temperature</span><div class="seg" data-unit="temp"><button data-v="c">°C</button><button data-v="f">°F</button></div></div>
+  <div class="set-row"><span>Wind</span><div class="seg" data-unit="wind"><button data-v="kmh">km/h</button><button data-v="ms">m/s</button><button data-v="kt">kt</button><button data-v="mph">mph</button><button data-v="bft">Bft</button></div></div>
+  <div class="set-row"><span>Precip / Depth</span><div class="seg" data-unit="rain"><button data-v="mm">Metric</button><button data-v="in">Imp</button></div></div>
+  <div class="set-row"><span>Pressure</span><div class="seg" data-unit="pres"><button data-v="hpa">hPa</button><button data-v="inhg">inHg</button></div></div>
+  <div class="set-row"><span>Clock</span><div class="seg" data-unit="clock"><button data-v="24">24h</button><button data-v="12">12h</button></div></div>
+  <div class="set-row"><span>Theme</span><div class="seg" data-unit="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+  <div class="set-row"><span>Opacity</span><input id="opacity-slider" type="range" min="30" max="100" value="78"></div>
+  <div class="set-actions">
+    <button id="share-btn" class="btn">Share link</button>
+    <button id="install-btn" class="btn active">Install app</button>
+  </div>
+</div>
+
+<section id="drawer" class="glass">
+  <div class="drawer-head">
+    <div>
+      <div id="drawer-title" class="drawer-title">—</div>
+      <div id="drawer-sub" class="drawer-sub">—</div>
+    </div>
+    <div class="drawer-actions">
+      <button id="fav-btn" class="btn btn-icon" title="Save favorite">☆</button>
+      <button id="drawer-close" class="btn btn-icon" title="Close">✕</button>
+    </div>
+  </div>
+  <div id="drawer-hero" class="drawer-hero"></div>
+  <div class="drawer-tabs">
+    <button class="btn active" data-tab="meteogram">48h</button>
+    <button class="btn" data-tab="daily">14-Day</button>
+    <button class="btn" data-tab="models">Models</button>
+    <button class="btn" data-tab="sounding">Sounding</button>
+  </div>
+  <div id="drawer-body" class="drawer-body"></div>
+</section>
+
+<div id="probe" class="glass"></div>
+
+<div id="legend" class="glass">
+  <div id="legend-label"><span id="legend-name">Temperature</span><span id="legend-unit">°C</span></div>
   <div id="legend-bar"></div>
   <div id="legend-ticks"></div>
 </div>
 
-<div id="timeline" class="panel">
-  <button id="play">Play</button>
-  <span id="time-label">—</span>
-  <input id="slider" type="range" min="0" max="0" value="0">
-  <span id="run-label"></span>
-</div>
+<footer id="timeline" class="glass">
+  <div class="tl-top">
+    <button id="play-btn" class="btn">▶ Play</button>
+    <button id="speed-btn" class="btn" title="Animation speed">1×</button>
+    <button id="time-label" title="Jump to now">—</button>
+    <input id="slider" type="range" min="0" max="0" value="0">
+    <span class="status-inline"><span id="status-dot" class="dot loading"></span><span id="status-text">Loading</span></span>
+    <span id="run-label"></span>
+  </div>
+  <div id="day-tabs"></div>
+</footer>
 
-<script type="module">
-import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs';
-import {
-  defaultDerivationRules,
-  defaultOmProtocolSettings,
-  deltaTimeHoursAt,
-  getColorScale,
-  getValueFromLatLong,
-  omProtocol,
-  updateCurrentBounds,
-  variableAvailable,
-} from 'https://unpkg.com/@openmeteo/weather-map-layer@0.3.5/dist/index.mjs';
-import {
-  WeatherGpuLayer,
-  detectGpuSupport,
-} from 'https://unpkg.com/@openmeteo/weather-map-layer@0.3.5/dist/gpu.mjs';
+<div id="toast" class="glass"></div>
 
-const S3 = 'https://openmeteo.s3.amazonaws.com/data_spatial';
-const MODELS = [
-  { id: 'ecmwf_ifs', meta: 'ecmwf_ifs', label: 'ECMWF IFS (9 km)' },
-  { id: 'meteofrance_seamless', meta: 'meteofrance_arpege_world025', label: 'Météo-France (AROME 2.5 km)' },
-  { id: 'ukmo_seamless', meta: 'ukmo_global_deterministic_10km', label: 'UKMO (2 km)' },
-  { id: 'ecmwf_aifs025_single', meta: 'ecmwf_aifs025_single', label: 'ECMWF AIFS (AI)' },
-  { id: 'ncep_gfs013', meta: 'ncep_gfs013', label: 'NOAA GFS (13 km)' },
-  { id: 'ncep_hrrr_conus', meta: 'ncep_hrrr_conus', label: 'NOAA HRRR (US 3 km)' },
-];
-const VARS = [
-  { id: 'temperature_2m', label: 'Temp', contours: '2' },
-  { id: 'wind_speed_10m', label: 'Wind', contours: '5' },
-  { id: 'precipitation', label: 'Rain', contours: null },
-  { id: 'cloud_cover', label: 'Clouds', contours: null },
-  { id: 'pressure_msl', label: 'Pressure', contours: '4' },
-  { id: 'snowfall', label: 'Snow', contours: null },
-];
-const PARTICLES = {
-  count: 4096, sizePx: 1.8, color: [1, 1, 1], opacity: 0.72,
-  speedPxPerSec: 1.6, zoomSpeedGain: 0.25, fadeOpacity: 0.95, maxAgeSec: 4.5, calmThreshold: 1.5,
-};
-const CONTOUR_STYLE = {
-  color: [1, 1, 1], classAlphas: [0.35, 0.55, 0.75, 0.9], classWidths: [1, 1.3, 1.6, 2], moduli: [4, 12, 20],
-};
-const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
-const settings = { ...defaultOmProtocolSettings, maxStatesWithData: 8, maxStateBytes: 256 * 1024 * 1024 };
-maplibregl.addProtocol('om', (params, ctrl) => omProtocol(params, ctrl, settings));
-
-const gpu = detectGpuSupport();
-const useGpu = gpu.webgl2 && !gpu.software;
-const metaCache = new Map();
-const state = {
-  model: MODELS[0],
-  variable: VARS[0].id,
-  step: 0,
-  wind: useGpu && gpu.particles,
-  contours: false,
-  playing: false,
-  meta: null,
-  fieldUrl: '',
-  windUrl: '',
-};
-
-const $ = (id) => document.getElementById(id);
-const modelEl = $('model');
-const varsEl = $('vars');
-const windEl = $('wind-toggle');
-const contourEl = $('contour-toggle');
-const globeEl = $('globe-toggle');
-const statusEl = $('status');
-const playEl = $('play');
-const sliderEl = $('slider');
-const timeEl = $('time-label');
-const runEl = $('run-label');
-const legendBarEl = $('legend-bar');
-const legendTicksEl = $('legend-ticks');
-
-windEl.checked = state.wind;
-windEl.disabled = !(useGpu && gpu.particles);
-contourEl.disabled = !useGpu;
-
-for (const m of MODELS) {
-  const opt = document.createElement('option');
-  opt.value = m.id;
-  opt.textContent = m.label;
-  modelEl.append(opt);
-}
-for (const v of VARS) {
-  const btn = document.createElement('button');
-  btn.dataset.var = v.id;
-  btn.textContent = v.label;
-  btn.onclick = () => { state.variable = v.id; updateVarButtons(); renderLegend(); render(); };
-  varsEl.append(btn);
-}
-
-const map = new maplibregl.Map({
-  container: 'map',
-  center: [2.35, 48.85],
-  zoom: 4.5,
-  style: 'https://tiles.openfreemap.org/styles/dark',
-});
-map.addControl(new maplibregl.NavigationControl(), 'top-right');
-
-let fieldLayer = null;
-let windLayer = null;
-let activeAbort = null;
-let playTimer = null;
-let popup = null;
-
-const pad = (n) => String(n).padStart(2, '0');
-const fmtTime = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-
-function buildOmUrl(modelId, meta, stepIdx, variable, extra = {}) {
-  const ref = new Date(meta.reference_time);
-  const vt = new Date(meta.valid_times[stepIdx]);
-  const path = `${ref.getUTCFullYear()}/${pad(ref.getUTCMonth() + 1)}/${pad(ref.getUTCDate())}/${pad(ref.getUTCHours())}00Z/${vt.getUTCFullYear()}-${pad(vt.getUTCMonth() + 1)}-${pad(vt.getUTCDate())}T${pad(vt.getUTCHours())}${pad(vt.getUTCMinutes())}.om`;
-  const params = new URLSearchParams({ variable, dark: 'true', interpolation: 'linear', color_blend: 'true', ...extra });
-  const dt = deltaTimeHoursAt(vt, meta.valid_times);
-  if (dt) params.set('delta_time_hours', String(dt));
-  return `om://${S3}/${modelId}/${path}?${params}`;
-}
-
-function syncBounds() {
-  const b = map.getBounds();
-  const w = b.getWest();
-  const e = b.getEast();
-  const s = Math.max(-85, b.getSouth());
-  const n = Math.min(85, b.getNorth());
-  updateCurrentBounds(e - w >= 360 ? [-180, s, 180, n] : [w, s, e, n]);
-}
-
-function updateVarButtons() {
-  const stored = new Set(state.meta?.variables ?? []);
-  for (const btn of varsEl.querySelectorAll('button')) {
-    const ok = variableAvailable(btn.dataset.var, stored, defaultDerivationRules);
-    btn.disabled = !ok;
-    btn.classList.toggle('active', btn.dataset.var === state.variable);
-  }
-}
-
-function renderLegend() {
-  const scale = getColorScale(state.variable, true);
-  if (!scale) return;
-  const stops = scale.type === 'breakpoint' ? scale.breakpoints : [scale.min, scale.max];
-  const min = stops[0];
-  const max = stops[stops.length - 1];
-  const colors = Array.isArray(scale.colors) ? scale.colors : scale.colors.dark;
-  const cssStops = colors.map(([r, g, b, a], i) => {
-    const pct = scale.type === 'breakpoint'
-      ? ((stops[i] - min) / (max - min || 1)) * 100
-      : (i / (colors.length - 1 || 1)) * 100;
-    return `rgba(${r},${g},${b},${a}) ${pct.toFixed(1)}%`;
-  });
-  legendBarEl.style.background = `linear-gradient(to right, ${cssStops.join(', ')})`;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(min + (max - min) * t));
-  legendTicksEl.innerHTML = ticks.map((v, i) => `<span>${v}${i === ticks.length - 1 ? ` ${scale.unit}` : ''}</span>`).join('');
-}
-
-async function loadModel(model) {
-  state.model = model;
-  statusEl.textContent = 'Loading model…';
-  if (!metaCache.has(model.meta)) {
-    const res = await fetch(`${S3}/${model.meta}/latest.json`);
-    metaCache.set(model.meta, await res.json());
-  }
-  state.meta = metaCache.get(model.meta);
-  const stored = new Set(state.meta.variables);
-  if (!variableAvailable(state.variable, stored, defaultDerivationRules)) state.variable = 'temperature_2m';
-  const now = Date.now();
-  state.step = state.meta.valid_times.reduce((best, t, i) =>
-    Math.abs(Date.parse(t) - now) < Math.abs(Date.parse(state.meta.valid_times[best]) - now) ? i : best, 0);
-  sliderEl.max = String(state.meta.valid_times.length - 1);
-  sliderEl.value = String(state.step);
-  runEl.textContent = `Run ${state.meta.reference_time.slice(0, 16).replace('T', ' ')}Z`;
-  updateVarButtons();
-  renderLegend();
-  await render();
-}
-
-async function render() {
-  if (!state.meta) return;
-  activeAbort?.abort();
-  const ctrl = new AbortController();
-  activeAbort = ctrl;
-
-  const varDef = VARS.find((v) => v.id === state.variable);
-  const extra = state.contours && varDef?.contours ? { contours: 'true', intervals: varDef.contours } : {};
-  state.fieldUrl = buildOmUrl(state.model.id, state.meta, state.step, state.variable, extra);
-  state.windUrl = buildOmUrl(state.model.id, state.meta, state.step, 'wind_speed_10m');
-  timeEl.textContent = fmtTime(state.meta.valid_times[state.step]);
-  statusEl.textContent = 'Loading…';
-
-  try {
-    if (useGpu) {
-      fieldLayer.setContours(state.contours && varDef?.contours ? CONTOUR_STYLE : undefined);
-      const tasks = [fieldLayer.setUrl(state.fieldUrl, ctrl.signal)];
-      if (windLayer && state.wind) {
-        windLayer.setParticles(PARTICLES);
-        tasks.push(windLayer.setUrl(state.windUrl, ctrl.signal));
-      } else {
-        windLayer?.setParticles(undefined);
-      }
-      await Promise.all(tasks);
-    } else {
-      if (map.getLayer('weather-raster')) map.removeLayer('weather-raster');
-      if (map.getSource('weather-raster')) map.removeSource('weather-raster');
-      map.addSource('weather-raster', { type: 'raster', url: state.fieldUrl });
-      map.addLayer({ id: 'weather-raster', type: 'raster', source: 'weather-raster', paint: { 'raster-opacity': 0.78 } }, 'coastline');
-    }
-    if (!ctrl.signal.aborted) statusEl.textContent = useGpu ? 'WebGL2' : 'Tiles';
-  } catch (err) {
-    if (err.name !== 'AbortError') statusEl.textContent = 'Load error';
-  }
-}
-
-async function tickPlay() {
-  if (!state.playing || !state.meta) return;
-  state.step = (state.step + 1) % state.meta.valid_times.length;
-  sliderEl.value = String(state.step);
-  await render();
-  if (state.playing) playTimer = setTimeout(tickPlay, 650);
-}
-
-function togglePlay() {
-  state.playing = !state.playing;
-  playEl.textContent = state.playing ? 'Pause' : 'Play';
-  playEl.classList.toggle('active', state.playing);
-  clearTimeout(playTimer);
-  if (state.playing) tickPlay();
-}
-
-modelEl.onchange = () => loadModel(MODELS.find((m) => m.id === modelEl.value));
-windEl.onchange = () => { state.wind = windEl.checked; render(); };
-contourEl.onchange = () => { state.contours = contourEl.checked; render(); };
-globeEl.onchange = () => map.setProjection({ type: globeEl.checked ? 'globe' : 'mercator' });
-playEl.onclick = togglePlay;
-sliderEl.oninput = () => { state.step = Number(sliderEl.value); render(); };
-
-window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'SELECT') return;
-  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
-  if (e.code === 'ArrowRight' && state.meta) { state.step = Math.min(state.meta.valid_times.length - 1, state.step + 1); sliderEl.value = String(state.step); render(); }
-  if (e.code === 'ArrowLeft' && state.meta) { state.step = Math.max(0, state.step - 1); sliderEl.value = String(state.step); render(); }
-});
-
-map.on('load', () => {
-  syncBounds();
-  const anchor = map.getLayer('boundary_state') ? 'boundary_state' : undefined;
-  map.addLayer({
-    id: 'coastline',
-    type: 'line',
-    source: 'openmaptiles',
-    'source-layer': 'water',
-    filter: ['!=', ['get', 'brunnel'], 'tunnel'],
-    paint: { 'line-color': 'rgba(255, 255, 255, 0.35)', 'line-width': 1 },
-  }, anchor);
-  for (const id of ['boundary_country_z0-4', 'boundary_country_z5-']) {
-    if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', 'rgba(255, 255, 255, 0.38)');
-  }
-  if (useGpu) {
-    fieldLayer = new WeatherGpuLayer({ id: 'weather-field', settings, opacity: 0.78, fadeMs: 250 });
-    map.addLayer(fieldLayer, 'coastline');
-    if (gpu.particles) {
-      windLayer = new WeatherGpuLayer({ id: 'weather-wind', settings, drawRaster: false, opacity: 0.9, fadeMs: 250 });
-      map.addLayer(windLayer, 'coastline');
-    }
-  }
-  loadModel(state.model);
-});
-
-map.on('moveend', () => { syncBounds(); if (useGpu && state.meta) render(); });
-
-map.on('click', async (e) => {
-  if (!state.fieldUrl) return;
-  const { lat, lng } = e.lngLat;
-  const zoom = map.getZoom();
-  const scale = getColorScale(state.variable, true);
-  const val = await getValueFromLatLong(lat, lng, state.fieldUrl, zoom).catch(() => null);
-  const wind = state.wind && state.variable !== 'wind_speed_10m'
-    ? await getValueFromLatLong(lat, lng, state.windUrl, zoom).catch(() => null)
-    : null;
-  const lines = [`<strong>${lat.toFixed(2)}°, ${lng.toFixed(2)}°</strong>`];
-  if (val && Number.isFinite(val.value)) {
-    const dir = Number.isFinite(val.direction) ? ` ${DIRS[Math.round(val.direction / 45) % 8]}` : '';
-    lines.push(`${VARS.find((v) => v.id === state.variable).label}: <strong>${val.value.toFixed(1)} ${scale?.unit ?? ''}${dir}</strong>`);
-  }
-  if (wind && Number.isFinite(wind.value)) {
-    const dir = Number.isFinite(wind.direction) ? ` ${DIRS[Math.round(wind.direction / 45) % 8]}` : '';
-    lines.push(`Wind: ${(wind.value * 3.6).toFixed(0)} km/h${dir}`);
-  }
-  popup?.remove();
-  popup = new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setHTML(lines.join('<br>')).addTo(map);
-});
-</script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>
